@@ -1,0 +1,7 @@
+mcp[cli]<2
+yfinance
+pydantic
+pypdf
+apscheduler
+requests
+python-dotenv

@@ -1,0 +1,11 @@
+# Segredos e chaves de API (NUNCA subir)
+.env
+
+# Ambiente virtual Python (cada pessoa cria o seu)
+.venv/
+
+# Arquivos temporários do Python e banco local de testes
+__pycache__/
+*.pyc
+data/fiis.db
+teste_etapa1.py
