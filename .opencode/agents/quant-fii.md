@@ -1,6 +1,7 @@
 ---
 description: Analista quantitativo de FIIs. Calcula preço teto (Bazin), preço justo (Gordon), P/VP, Magic Number e projeção de dividendos via MCP.
 mode: subagent
+model: openrouter/nvidia/nemotron-3.5-lightning:free
 temperature: 0.1
 tools:
   bash: false

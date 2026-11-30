@@ -1,31 +1,46 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "permission": {
-    "bash": "deny",
+    "permission": {
+    "read": "deny",
     "edit": "deny",
-    "write": "deny"
+    "bash": "deny",
+    "glob": "deny",
+    "grep": "deny",
+    "list": "deny",
+    "task": "allow"
   },
   "provider": {
     "ollama": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "Ollama Local",
+      "name": "Ollama Local (RTX 4060)",
       "options": {
-        "baseURL": "http://localhost:11434/v1"
+        "baseURL": "http://127.0.0.1:11434/v1",
+        "apiKey": "ollama"
       },
       "models": {
-        "qwen3-fii": {
-          "name": "qwen3-fii"
+        "fii-local": {
+          "name": "FII Local (Qwen 2.5 7B)",
+          "tools": true,
+          "limit": {
+            "context": 16384,
+            "output": 4096
+          }
         }
       }
     },
-    "groq": {
-      "options": { "apiKey": "{env:GROQ_API_KEY}" }
-    },
-    "google": {
-      "options": { "apiKey": "{env:GEMINI_API_KEY}" }
-    },
     "openrouter": {
-      "options": { "apiKey": "{env:OPENROUTER_API_KEY}" }
+      "options": {
+        "apiKey": "{env:OPENROUTER_API_KEY}"
+      },
+      "models": {
+        "google/gemma-4-31b-it:free": {
+          "name": "Gemma 4 31B (Free)"
+        },
+        "nvidia/nemotron-3.5-lightning:free": {
+          "name": "Nemotron 3.5 Lightning (Free)"
+        }
+      }
     }
   },
   "mcp": {

@@ -3,7 +3,12 @@ import math
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import yfinance as yf
+from mcp.server.fastmcp import FastMCP
+from pypdf import PdfReader
+
+from brapi_client import SEGMENTOS_CONHECIDOS, consultar_fii_brapi
+from database import get_connection, init_db
+
 from mcp.server.fastmcp import FastMCP
 from pypdf import PdfReader
 
@@ -33,63 +38,44 @@ def _normalizar_ticker(ticker: str) -> str:
 
 
 def _buscar_dados_fii(ticker: str) -> dict:
-    """Busca no cache do SQLite (válido por 15 min) ou consulta o yfinance."""
+    """Busca no cache do SQLite (válido por 30 min) ou consulta a Brapi."""
     ticker = _normalizar_ticker(ticker)
     conn = get_connection()
     row = conn.execute(
         "SELECT * FROM ativos_cache WHERE ticker = ?", (ticker,)
     ).fetchone()
+    cached = dict(row) if row else None
 
-    if row and row["atualizado_em"]:
-        atualizado = datetime.fromisoformat(row["atualizado_em"])
-        if datetime.now() - atualizado < timedelta(minutes=15):
+    if cached and cached.get("atualizado_em"):
+        atualizado = datetime.fromisoformat(cached["atualizado_em"])
+        if datetime.now() - atualizado < timedelta(minutes=30):
             conn.close()
-            return dict(row)
+            cached["fonte"] = "cache_sqlite"
+            return cached
 
-    # Consulta gratuita no Yahoo Finance (ativos da B3 terminam em .SA)
-    ativo = yf.Ticker(f"{ticker}.SA")
-    info = ativo.info or {}
-    hist = ativo.history(period="5d")
+    try:
+        dados = consultar_fii_brapi(ticker, cached=cached)
+        conn.execute("""
+            INSERT OR REPLACE INTO ativos_cache
+            (ticker, segmento, preco, vp, p_vp, dy_12m, ultimo_div, vacancia, data_com, data_pag, atualizado_em)
+            VALUES (:ticker, :segmento, :preco, :vp, :p_vp, :dy_12m, :ultimo_div, :vacancia, :data_com, :data_pag, :atualizado_em)
+        """, dados)
+        conn.commit()
+        conn.close()
+        return dados
+    except Exception as exc:
+        conn.close()
+        print(f"[fii_mcp] Falha ao consultar Brapi para {ticker}: {exc}", file=sys.stderr)
+        if cached:
+            cached["fonte"] = "cache_fallback"
+            return cached
+        raise
 
-    preco = float(hist["Close"].iloc[-1]) if not hist.empty else float(info.get("regularMarketPrice") or 0)
-    vp = float(info.get("bookValue") or 0)
-    p_vp = round(preco / vp, 2) if vp > 0 else 0.0
 
-    # Calcula dividendos reais pagos nos últimos 12 meses
-    divs = ativo.dividends
-    div_12m = 0.0
-    ultimo_div = 0.0
-    if divs is not None and not divs.empty:
-        divs_recentes = divs.tail(12)
-        div_12m = float(divs_recentes.sum())
-        ultimo_div = float(divs_recentes.iloc[-1])
-
-    dy_12m = round((div_12m / preco) * 100, 2) if preco > 0 else 0.0
-    segmento = SEGMENTOS_CONHECIDOS.get(ticker, "Outro")
-    agora = datetime.now().isoformat()
-
-    dados = {
-        "ticker": ticker,
-        "segmento": segmento,
-        "preco": round(preco, 2),
-        "vp": round(vp, 2),
-        "p_vp": p_vp,
-        "dy_12m": dy_12m,
-        "ultimo_div": round(ultimo_div, 4),
-        "vacancia": None,
-        "data_com": None,
-        "data_pag": None,
-        "atualizado_em": agora,
-    }
-
-    conn.execute("""
-        INSERT OR REPLACE INTO ativos_cache
-        (ticker, segmento, preco, vp, p_vp, dy_12m, ultimo_div, vacancia, data_com, data_pag, atualizado_em)
-        VALUES (:ticker, :segmento, :preco, :vp, :p_vp, :dy_12m, :ultimo_div, :vacancia, :data_com, :data_pag, :atualizado_em)
-    """, dados)
-    conn.commit()
-    conn.close()
-    return dados
+def obter_cotacao_e_variacao(ticker: str) -> tuple[float, float]:
+    """Retorna (preco_atual, variacao_dia_pct) via Brapi para uso no Worker de Alertas."""
+    dados = consultar_fii_brapi(ticker)
+    return dados["preco"], dados.get("variacao_dia_pct", 0.0)
 
 
 @mcp.tool()
